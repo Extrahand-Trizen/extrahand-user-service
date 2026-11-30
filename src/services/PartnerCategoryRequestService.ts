@@ -5,104 +5,7 @@ import PartnerCategoryRequest, {
   PartnerCategoryRequestStatus,
 } from '../models/PartnerCategoryRequest';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors/AppError';
-
-const requestedCategorySkills: Record<string, Set<string>> = {
-  cleaning: new Set([
-    'regular_home_cleaning',
-    'deep_cleaning',
-    'kitchen_bathroom_cleaning',
-    'sofa_carpet_cleaning',
-    'office_cleaning',
-  ]),
-  electrician: new Set([
-    'fan_installation',
-    'switch_socket_repair',
-    'wiring_rewiring',
-    'light_installation',
-    'mcb_fuse_repair',
-  ]),
-  appliance_repair: new Set([
-    'washing_machine_repair',
-    'refrigerator_repair',
-    'microwave_repair',
-    'tv_repair',
-    'water_purifier_repair',
-  ]),
-  ac_service: new Set([
-    'ac_installation',
-    'ac_general_service',
-    'gas_filling',
-    'cooling_issue_repair',
-    'ac_uninstallation',
-  ]),
-  plumbing: new Set([
-    'tap_faucet_repair',
-    'pipe_leak_repair',
-    'toilet_flush_repair',
-    'wash_basin_installation',
-    'water_tank_motor_installation',
-  ]),
-  carpentry: new Set([
-    'furniture_repair',
-    'furniture_assembly',
-    'door_window_repair',
-    'modular_kitchen_work',
-    'shelf_installation',
-  ]),
-  pest_control: new Set([
-    'general_pest_control',
-    'termite_treatment',
-    'cockroach_control',
-    'mosquito_control',
-    'rodent_control',
-  ]),
-  beauty_services: new Set([
-    'haircut_styling',
-    'hair_coloring',
-    'makeup',
-    'manicure_pedicure',
-    'facials_skin_care',
-  ]),
-  painting: new Set([
-    'interior_painting',
-    'exterior_painting',
-    'wall_putty',
-    'texture_painting',
-    'waterproof_coating',
-  ]),
-  delivery_logistics: new Set([
-    'pickup_drop',
-    'courier',
-    'grocery',
-    'parcel',
-    'quick_commerce_delivery',
-  ]),
-  driving: new Set(['personal_driver', 'driver_on_demand', 'commercial_driver']),
-  laundry: new Set([
-    'wash_by_weight',
-    'ironing_services',
-    'traditional_wear',
-    'bedding_and_blankets',
-    'shoe_cleaning',
-  ]),
-  car_wash: new Set([
-    'basic_car_wash',
-    'premium_car_wash',
-    'car_interior_deep_cleaning',
-    'car_sanitization',
-  ]),
-  'daily-labour': new Set([
-    'construction_labour',
-    'loading_unloading',
-    'material_handling',
-    'site_cleaning',
-    'digging_earthwork',
-    'shifting_moving',
-    'general_manual_labour',
-  ]),
-};
-
-const validRequestedCategories = new Set(Object.keys(requestedCategorySkills));
+import { PartnerCategoryCatalogService } from './PartnerCategoryCatalogService';
 const CATEGORY_ID_ALIASES: Record<string, string> = {
   beauty: 'beauty_services',
   'beauty-service': 'beauty_services',
@@ -111,20 +14,20 @@ const CATEGORY_ID_ALIASES: Record<string, string> = {
   'ac-services': 'ac_service',
 };
 
-function normalizeRequestedCategoryId(categoryId: unknown): string | null {
+async function normalizeRequestedCategoryId(categoryId: unknown): Promise<string | null> {
   if (typeof categoryId !== 'string') return null;
-  const value = categoryId.trim().toLowerCase().replace(/[\s_]+/g, '-');
+  const value = categoryId.trim().toLowerCase().replace(/\s+/g, '-');
   if (!value) return null;
 
-  const directMatch = CATEGORY_ID_ALIASES[value] || value;
-  if (validRequestedCategories.has(directMatch)) return directMatch;
-
-  const underscoreMatch = value.replace(/-/g, '_');
-  if (validRequestedCategories.has(underscoreMatch)) return underscoreMatch;
-
-  const hyphenMatch = value.replace(/_/g, '-');
-  if (validRequestedCategories.has(hyphenMatch)) return hyphenMatch;
-
+  await PartnerCategoryCatalogService.ensureDefaults();
+  const candidates = [
+    CATEGORY_ID_ALIASES[value] || value,
+    value.replace(/-/g, '_'),
+    value.replace(/_/g, '-'),
+  ];
+  for (const candidate of new Set(candidates)) {
+    if (await PartnerCategoryCatalogService.findActiveById(candidate)) return candidate;
+  }
   return null;
 }
 
@@ -149,19 +52,22 @@ export class PartnerCategoryRequestService {
     categoryId: unknown,
     requestedSkills: unknown,
   ): Promise<IPartnerCategoryRequest> {
-    const categoryId_ = normalizeRequestedCategoryId(categoryId);
+    const categoryId_ = await normalizeRequestedCategoryId(categoryId);
     if (!categoryId_) {
       throw new BadRequestError('Invalid categoryId');
     }
+    const category = await PartnerCategoryCatalogService.findActiveById(categoryId_);
+    if (!category) throw new BadRequestError('Invalid categoryId');
+    const validSkills = new Set(category.skills.map((skill) => skill.id));
 
     if (
       !Array.isArray(requestedSkills) ||
       requestedSkills.length === 0 ||
-      requestedSkills.length > requestedCategorySkills[categoryId_].size ||
+      requestedSkills.length > validSkills.size ||
       requestedSkills.some(
         (skillId) =>
           typeof skillId !== 'string' ||
-          !requestedCategorySkills[categoryId_].has(skillId),
+          !validSkills.has(skillId),
       )
     ) {
       throw new BadRequestError('Select at least one valid skill for the requested category');
