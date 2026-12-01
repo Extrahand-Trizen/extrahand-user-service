@@ -22,6 +22,39 @@ import { normalizePartnerProfileDlNumber } from '../utils/validateDrivingLicense
 
 type ProfileVisibilityLevel = 'public' | 'registered_users' | 'connections_only' | 'private';
 
+const PLACEHOLDER_PROFILE_NAMES = new Set([
+  'anonymous',
+  'anonymous applicant',
+  'assigned user',
+  'helper',
+  'performer',
+  'partner',
+  'tasker',
+  'user',
+  'user not found',
+  'your tasker',
+]);
+
+function resolveProfileDisplayName(profile: unknown): string | undefined {
+  if (!profile || typeof profile !== 'object') return undefined;
+
+  const record = profile as Record<string, unknown>;
+  const firstName = typeof record.firstName === 'string' ? record.firstName.trim() : '';
+  const lastName = typeof record.lastName === 'string' ? record.lastName.trim() : '';
+  const candidates = [
+    record.name,
+    record.fullName,
+    record.displayName,
+    `${firstName} ${lastName}`.trim(),
+  ];
+  for (const candidate of candidates) {
+    const name = typeof candidate === 'string' ? candidate.trim() : '';
+    if (name && !PLACEHOLDER_PROFILE_NAMES.has(name.toLowerCase())) return name;
+  }
+
+  return undefined;
+}
+
 function getPrivateProfileMessage(profile: any): string {
   const visibility = (profile?.profilePrivacy?.profileVisibility || 'registered_users') as ProfileVisibilityLevel;
 
@@ -764,7 +797,7 @@ export class ProfileController {
       const publicProfile = {
         _id: profile._id,
         uid: profile.uid,
-        name: profile.name,
+        name: resolveProfileDisplayName(profile),
         profession: profile.profession,
         bio: aboutText,
         roles: profile.roles,
@@ -972,7 +1005,7 @@ export class ProfileController {
       const publicProfile = {
         _id: profile._id,
         uid: profile.uid,
-        name: profile.name,
+        name: resolveProfileDisplayName(profile),
         profession: profile.profession,
         email: profile.email,
         phone: profile.phone,
@@ -1194,7 +1227,7 @@ export class ProfileController {
       const publicProfile = {
         _id: profile._id,
         uid: profile.uid,
-        name: profile.name,
+        name: resolveProfileDisplayName(profile),
         profession: profile.profession,
         email: profile.email,
         phone: profile.phone,
