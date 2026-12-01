@@ -3,6 +3,7 @@ import { UserController } from '../controllers/UserController';
 import { serviceAuthMiddleware } from '../middleware/serviceAuth';
 import { asyncHandler } from '../middleware/errorHandler';
 import { PartnerCategoryRequestController } from '../controllers/PartnerCategoryRequestController';
+import { PartnerCategoryCatalogController } from '../controllers/PartnerCategoryCatalogController';
 
 const router = Router();
 
@@ -13,6 +14,26 @@ router.get(
   '/partner-category-requests',
   serviceAuthMiddleware,
   asyncHandler(PartnerCategoryRequestController.listForAdmin),
+);
+router.get(
+  '/partner-categories',
+  serviceAuthMiddleware,
+  asyncHandler(PartnerCategoryCatalogController.listForAdmin),
+);
+router.post(
+  '/partner-categories',
+  serviceAuthMiddleware,
+  asyncHandler(PartnerCategoryCatalogController.create),
+);
+router.put(
+  '/partner-categories/:categoryId',
+  serviceAuthMiddleware,
+  asyncHandler(PartnerCategoryCatalogController.update),
+);
+router.patch(
+  '/partner-categories/:categoryId/status',
+  serviceAuthMiddleware,
+  asyncHandler(PartnerCategoryCatalogController.setActive),
 );
 router.patch(
   '/partner-category-requests/:requestId',

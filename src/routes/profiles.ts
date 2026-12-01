@@ -8,8 +8,14 @@ import profileStatsRoutes from './profileStats';
 import Profile from '../models/Profile';
 import { RewardsInternalController } from '../controllers/RewardsInternalController';
 import { PartnerCategoryRequestController } from '../controllers/PartnerCategoryRequestController';
+import { PartnerCategoryCatalogController } from '../controllers/PartnerCategoryCatalogController';
 
 const router = Router();
+
+router.get(
+  '/partner-categories',
+  asyncHandler(PartnerCategoryCatalogController.listPublic),
+);
 
 // GET /api/v1/profiles/search - Search profiles (requires auth)
 router.get('/search', authMiddleware, asyncHandler(ProfileController.searchProfiles));
