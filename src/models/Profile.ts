@@ -757,6 +757,14 @@ const ProfileSchema = new Schema<IProfile>({
     categories: { type: [String], default: [] },
     skills: { type: Schema.Types.Mixed, default: {} },
     workAreas: { type: [String], default: [] },
+    serviceAreaScope: {
+      type: String,
+      enum: ['entire_city', 'selected_areas', 'selected_zones'],
+      default: undefined,
+    },
+    serviceCityId: { type: String, trim: true, default: undefined },
+    selectedZoneIds: { type: [String], default: [] },
+    includeNearbyTowns: { type: Boolean, default: false },
     experience: { type: Schema.Types.Mixed, default: {} },
     vehicle: {
       type: { type: String },

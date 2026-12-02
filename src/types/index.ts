@@ -190,6 +190,10 @@ export interface PartnerProfile {
   categories?: string[];
   skills?: Record<string, string[]>;
   workAreas?: string[];
+  serviceAreaScope?: 'entire_city' | 'selected_areas' | 'selected_zones' | null;
+  serviceCityId?: string | null;
+  selectedZoneIds?: string[];
+  includeNearbyTowns?: boolean;
   experience?: Record<string, string>;
   vehicle?: { type?: string; number?: string };
   qualification?: string;
