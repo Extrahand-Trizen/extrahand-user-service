@@ -1204,7 +1204,7 @@ export class ProfileService {
     try {
       const objectId = new mongoose.Types.ObjectId(profileId);
       const profile = await Profile.findById(objectId)
-        .select('_id uid name profession email phone roles userType skills rating totalReviews isVerified isAadhaarVerified aadhaarVerifiedAt isEmailVerified emailVerifiedAt isPANVerified panVerifiedAt maskedPan isBankVerified bankVerifiedAt photoURL bio portfolio location totalTasks completedTasks postedTasks earnedAmount business profilePrivacy dataPrivacy createdAt isActive')
+        .select('_id uid name fullName displayName firstName lastName profession email phone roles userType skills rating totalReviews isVerified isAadhaarVerified aadhaarVerifiedAt isEmailVerified emailVerifiedAt isPANVerified panVerifiedAt maskedPan isBankVerified bankVerifiedAt photoURL bio portfolio location totalTasks completedTasks postedTasks earnedAmount business profilePrivacy dataPrivacy createdAt isActive')
         .lean();
 
       if (!profile) {
@@ -3186,7 +3186,8 @@ export class ProfileService {
 
     if (workArea && workArea.trim()) {
       const workAreaRegex = buildFlexibleTextRegex(workArea.trim());
-      if (role?.trim().toLowerCase() === 'partner') {
+      const normalizedRole = role?.trim().toLowerCase();
+      if (normalizedRole === 'partner' || normalizedRole === 'helper' || normalizedRole === 'tasker') {
         andConditions.push({
           $or: [
             { 'partnerProfile.workAreas': workAreaRegex },
