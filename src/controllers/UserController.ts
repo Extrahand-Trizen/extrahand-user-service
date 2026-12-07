@@ -224,6 +224,14 @@ export class UserController {
           typeof req.query.workAreaIds === 'string'
             ? req.query.workAreaIds.split(',').map((id) => id.trim()).filter(Boolean)
             : undefined,
+        serviceAreaIds:
+          typeof req.query.serviceAreaIds === 'string'
+            ? req.query.serviceAreaIds.split(',').map((id) => id.trim()).filter(Boolean)
+            : undefined,
+        nearbyTownIds:
+          typeof req.query.nearbyTownIds === 'string'
+            ? req.query.nearbyTownIds.split(',').map((id) => id.trim()).filter(Boolean)
+            : undefined,
         area: area as string,
         includeSummary:
           typeof req.query.includeSummary === 'string'

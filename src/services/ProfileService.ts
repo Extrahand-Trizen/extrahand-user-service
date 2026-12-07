@@ -2939,6 +2939,8 @@ export class ProfileService {
     city?: string;
     workArea?: string;
     workAreaIds?: string[];
+    serviceAreaIds?: string[];
+    nearbyTownIds?: string[];
     area?: string;
     isAadhaarVerified?: boolean;
     registrationCompletion?: 'complete' | 'incomplete';
@@ -2975,6 +2977,8 @@ export class ProfileService {
       city,
       workArea,
       workAreaIds,
+      serviceAreaIds,
+      nearbyTownIds,
       area,
       isAadhaarVerified,
       registrationCompletion,
@@ -3215,6 +3219,24 @@ export class ProfileService {
         $or: [
           { 'partnerProfile.workAreas': { $in: workAreaIds } },
           { helperWorkAreas: { $in: workAreaIds } },
+        ],
+      });
+    }
+
+    if (role?.trim().toLowerCase() === 'partner' && serviceAreaIds?.length) {
+      andConditions.push({
+        $or: [
+          { 'partnerProfile.workAreas': { $in: serviceAreaIds } },
+          { helperWorkAreas: { $in: serviceAreaIds } },
+        ],
+      });
+    }
+
+    if (role?.trim().toLowerCase() === 'partner' && nearbyTownIds?.length) {
+      andConditions.push({
+        $or: [
+          { 'partnerProfile.workAreas': { $in: nearbyTownIds } },
+          { helperWorkAreas: { $in: nearbyTownIds } },
         ],
       });
     }
