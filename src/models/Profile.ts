@@ -125,6 +125,11 @@ export interface IProfile extends Document {
       taskDescription: string;
       quantity: number;
       memberCount?: number;
+      packageConfig?: {
+        visitCount: number;
+        validityDays: number;
+        cancellationPolicyText: string;
+      };
     }>;
     updatedAt?: Date;
   };
@@ -726,6 +731,11 @@ const ProfileSchema = new Schema<IProfile>({
       taskDescription: { type: String, required: true, trim: true },
       quantity: { type: Number, required: true, min: 1, default: 1 },
       memberCount: { type: Number, min: 1, max: 10 },
+      packageConfig: {
+        visitCount: { type: Number, required: true, min: 1, max: 20 },
+        validityDays: { type: Number, required: true, min: 1, max: 365 },
+        cancellationPolicyText: { type: String, trim: true, maxlength: 1000 },
+      },
     }],
     updatedAt: Date
   },

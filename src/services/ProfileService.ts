@@ -4631,6 +4631,15 @@ export class ProfileService {
       catalogId === 'daily-labour' && raw?.memberCount != null
         ? memberCountRaw
         : undefined;
+    const rawPackageConfig = raw?.packageConfig;
+    const packageConfig =
+      rawPackageConfig && typeof rawPackageConfig === 'object'
+        ? {
+            visitCount: Number(rawPackageConfig.visitCount),
+            validityDays: Number(rawPackageConfig.validityDays),
+            cancellationPolicyText: String(rawPackageConfig.cancellationPolicyText || '').trim(),
+          }
+        : undefined;
 
     if (!catalogId || !packageId || !name || !postTitleTemplate || !taskDescription) {
       throw new Error('Invalid cart item payload');
@@ -4644,6 +4653,18 @@ export class ProfileService {
     ) {
       throw new Error('Invalid Daily Labour member count');
     }
+    if (
+      packageConfig &&
+      (!Number.isInteger(packageConfig.visitCount) ||
+        packageConfig.visitCount < 1 ||
+        packageConfig.visitCount > 20 ||
+        !Number.isInteger(packageConfig.validityDays) ||
+        packageConfig.validityDays < 1 ||
+        packageConfig.validityDays > 365 ||
+        packageConfig.cancellationPolicyText.length > 1000)
+    ) {
+      throw new Error('Invalid package configuration');
+    }
 
     return {
       catalogId,
@@ -4654,6 +4675,7 @@ export class ProfileService {
       taskDescription,
       quantity,
       ...(memberCount != null ? { memberCount } : {}),
+      ...(packageConfig ? { packageConfig } : {}),
     };
   }
 
@@ -4680,10 +4702,13 @@ export class ProfileService {
     );
 
     if (existingIndex >= 0) {
+      const isMultiVisitPackage =
+        Number(item.packageConfig?.visitCount || 1) > 1 ||
+        Number(items[existingIndex]?.packageConfig?.visitCount || 1) > 1;
       items[existingIndex] = {
         ...items[existingIndex],
         ...item,
-        quantity: items[existingIndex].quantity + 1,
+        quantity: isMultiVisitPackage ? 1 : items[existingIndex].quantity + 1,
       };
     } else {
       items.push({ ...item, quantity: 1 });
