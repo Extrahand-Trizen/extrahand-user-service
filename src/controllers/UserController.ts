@@ -174,6 +174,7 @@ export class UserController {
         role,
         category,
         isAadhaarVerified,
+        hasLocation,
         isCertified,
         registrationCompletion,
         isPaymentTester,
@@ -241,6 +242,9 @@ export class UserController {
         submittedPartnersOnly:
           typeof req.query.submittedPartnersOnly === 'string'
             ? req.query.submittedPartnersOnly === 'true'
+        hasLocation:
+          typeof hasLocation === 'string'
+            ? hasLocation === 'true'
             : undefined,
         registrationCompletion:
           registrationCompletion === 'complete' ||
