@@ -1,5 +1,5 @@
 import mongoose, { Schema, Model, Document } from 'mongoose';
-import { Location, OnboardingStatus, BusinessProfile, DataPrivacy, ProfilePrivacy, SavedAddress, PortfolioItem, PartnerProfile, SupplyProgram } from '../types';
+import { Location, OnboardingStatus, BusinessProfile, DataPrivacy, ProfilePrivacy, RegisteredAddress, SavedAddress, PortfolioItem, PartnerProfile, SupplyProgram } from '../types';
 import { ALL_PRIMARY_CATEGORIES } from '../constants/categories';
 
 export interface IProfile extends Document {
@@ -20,6 +20,8 @@ export interface IProfile extends Document {
   portfolio?: PortfolioItem[];
   location?: Location | null;
   homeLocation?: Location | null;
+  customerRegisteredAddress?: RegisteredAddress | null;
+  partnerRegisteredAddress?: RegisteredAddress | null;
   savedAddresses?: SavedAddress[];
   skills?: {
     primaryCategory?: string;
@@ -183,6 +185,32 @@ export interface IProfile extends Document {
   };
 }
 
+const RegisteredAddressSchema = new Schema<RegisteredAddress>(
+  {
+    type: {
+      type: String,
+      enum: ['Point'],
+    },
+    coordinates: {
+      type: [Number],
+    },
+    address: String,
+    city: String,
+    state: String,
+    country: String,
+    addressDetails: {
+      doorNo: String,
+      landmark: String,
+      area: String,
+      city: String,
+      state: String,
+      pinCode: String,
+      country: String,
+    },
+  },
+  { _id: false },
+);
+
 const ProfileSchema = new Schema<IProfile>({
   uid: {
     type: String,
@@ -291,6 +319,14 @@ const ProfileSchema = new Schema<IProfile>({
       country: String
     },
     isPublic: Boolean
+  },
+  customerRegisteredAddress: {
+    type: RegisteredAddressSchema,
+    default: undefined,
+  },
+  partnerRegisteredAddress: {
+    type: RegisteredAddressSchema,
+    default: undefined,
   },
   savedAddresses: [{
     _id: {

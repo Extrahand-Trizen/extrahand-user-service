@@ -2943,6 +2943,7 @@ export class ProfileService {
     nearbyTownIds?: string[];
     area?: string;
     isAadhaarVerified?: boolean;
+    hasLocation?: boolean;
     registrationCompletion?: 'complete' | 'incomplete';
     isCertified?: boolean;
     isPaymentTester?: boolean;
@@ -2981,6 +2982,7 @@ export class ProfileService {
       nearbyTownIds,
       area,
       isAadhaarVerified,
+      hasLocation,
       registrationCompletion,
       isCertified,
       isPaymentTester,
@@ -2995,6 +2997,9 @@ export class ProfileService {
     const effectiveLimit = Math.min(Math.max(1, Number(limit) || 20), MAX_LIMIT);
     const effectivePage = Math.min(Math.max(1, Number(page) || 1), MAX_PAGE);
     const skip = (effectivePage - 1) * effectiveLimit;
+    const normalizedRoleFilter = role?.trim().toLowerCase();
+    const isPartnerRoleFilter =
+      normalizedRoleFilter === 'partner' || normalizedRoleFilter === 'partner_only';
 
     // Build query using $and to properly combine conditions
     // Default: exclude deleted accounts
@@ -3048,7 +3053,7 @@ export class ProfileService {
     // Filter by status
     // Handle both new status field and legacy isActive field
     // If no status filter, show all users (don't filter by status)
-    if (status && status !== 'all' && role?.trim().toLowerCase() !== 'partner') {
+    if (status && status !== 'all' && !isPartnerRoleFilter) {
       if (status === 'active') {
         // Active users: either status='active' OR (status doesn't exist AND isActive=true)
         andConditions.push({
@@ -3080,14 +3085,52 @@ export class ProfileService {
         andConditions.push({ roles: { $in: ['poster', 'requester', 'both', 'customer'] } });
       } else if (normalizedRole === 'partner') {
         andConditions.push({ roles: { $in: ['partner'] } });
+      } else if (normalizedRole === 'customer_only') {
+        andConditions.push({
+          $and: [
+            { roles: { $in: ['poster', 'requester', 'both', 'customer'] } },
+            { roles: { $nin: ['partner'] } },
+          ],
+        });
+      } else if (normalizedRole === 'partner_only') {
+        andConditions.push({
+          $and: [
+            { roles: { $in: ['partner'] } },
+            { roles: { $nin: ['poster', 'requester', 'both', 'customer'] } },
+          ],
+        });
+      } else if (normalizedRole === 'customer_partner_both') {
+        andConditions.push({
+          $and: [
+            { roles: { $in: ['poster', 'requester', 'both', 'customer'] } },
+            { roles: { $in: ['partner'] } },
+          ],
+        });
+      } else if (normalizedRole === 'customer_partner_all') {
+        andConditions.push({
+          $or: [
+            { roles: { $in: ['poster', 'requester', 'both', 'customer'] } },
+            { roles: { $in: ['partner'] } },
+          ],
+        });
       } else if (normalizedRole === 'seller') {
         andConditions.push({ roles: 'seller' });
       } else if (normalizedRole === 'both') {
-        andConditions.push({ roles: 'both' });
+        andConditions.push({
+          $or: [
+            { roles: 'both' },
+            {
+              $and: [
+                { roles: { $in: ['poster', 'requester', 'customer'] } },
+                { roles: { $in: ['tasker', 'helper', 'performer'] } },
+              ],
+            },
+          ],
+        });
       }
     }
 
-    if (role?.trim().toLowerCase() === 'partner') {
+    if (isPartnerRoleFilter) {
       if (status && status !== 'all') {
         andConditions.push({ 'partnerProfile.status': status });
       }
@@ -3107,7 +3150,7 @@ export class ProfileService {
     if (category && category.trim()) {
       const categoryRegex = buildFlexibleTextRegex(category);
       const categoryNameRegex = buildFlexibleTextRegex(category, false);
-      if (role?.trim().toLowerCase() === 'partner') {
+      if (isPartnerRoleFilter) {
         const normalizedCategory = category.trim().toLowerCase();
         const partnerCategoryValues =
           normalizedCategory === 'cleaning_related'
@@ -3191,7 +3234,12 @@ export class ProfileService {
     if (workArea && workArea.trim()) {
       const workAreaRegex = buildFlexibleTextRegex(workArea.trim());
       const normalizedRole = role?.trim().toLowerCase();
-      if (normalizedRole === 'partner' || normalizedRole === 'helper' || normalizedRole === 'tasker') {
+      if (
+        normalizedRole === 'partner' ||
+        normalizedRole === 'partner_only' ||
+        normalizedRole === 'helper' ||
+        normalizedRole === 'tasker'
+      ) {
         andConditions.push({
           $or: [
             { 'partnerProfile.workAreas': workAreaRegex },
@@ -3214,7 +3262,7 @@ export class ProfileService {
       }
     }
 
-    if (role?.trim().toLowerCase() === 'partner' && workAreaIds?.length) {
+    if (isPartnerRoleFilter && workAreaIds?.length) {
       andConditions.push({
         $or: [
           { 'partnerProfile.workAreas': { $in: workAreaIds } },
@@ -3223,7 +3271,7 @@ export class ProfileService {
       });
     }
 
-    if (role?.trim().toLowerCase() === 'partner' && serviceAreaIds?.length) {
+    if (isPartnerRoleFilter && serviceAreaIds?.length) {
       andConditions.push({
         $or: [
           { 'partnerProfile.workAreas': { $in: serviceAreaIds } },
@@ -3232,7 +3280,7 @@ export class ProfileService {
       });
     }
 
-    if (role?.trim().toLowerCase() === 'partner' && nearbyTownIds?.length) {
+    if (isPartnerRoleFilter && nearbyTownIds?.length) {
       andConditions.push({
         $or: [
           { 'partnerProfile.workAreas': { $in: nearbyTownIds } },
@@ -3268,7 +3316,7 @@ export class ProfileService {
       });
     }
 
-    if (includeSummary && role?.trim().toLowerCase() === 'partner') {
+    if (includeSummary && isPartnerRoleFilter) {
       // Keep the query used for list data if role=partner.
     }
 
@@ -3280,27 +3328,34 @@ export class ProfileService {
       );
     }
 
+    const profileLocationCondition = {
+      $or: [
+        {
+          'location.coordinates.0': { $type: 'number' },
+          'location.coordinates.1': { $type: 'number' },
+        },
+        { 'location.address': { $type: 'string', $ne: '' } },
+        { 'location.addressDetails.city': { $type: 'string', $ne: '' } },
+        { 'location.addressDetails.area': { $type: 'string', $ne: '' } },
+        {
+          'homeLocation.coordinates.0': { $type: 'number' },
+          'homeLocation.coordinates.1': { $type: 'number' },
+        },
+        { 'homeLocation.address': { $type: 'string', $ne: '' } },
+        { 'homeLocation.addressDetails.city': { $type: 'string', $ne: '' } },
+        { 'homeLocation.addressDetails.area': { $type: 'string', $ne: '' } },
+        { 'savedAddresses.0': { $exists: true } },
+      ],
+    };
+
+    if (typeof hasLocation === 'boolean') {
+      andConditions.push(
+        hasLocation ? profileLocationCondition : { $nor: [profileLocationCondition] },
+      );
+    }
+
     if (registrationCompletion) {
       const customerRoles = ['poster', 'requester', 'customer', 'both'];
-      const profileLocationCondition = {
-        $or: [
-          {
-            'location.coordinates.0': { $type: 'number' },
-            'location.coordinates.1': { $type: 'number' },
-          },
-          { 'location.address': { $type: 'string', $ne: '' } },
-          { 'location.addressDetails.city': { $type: 'string', $ne: '' } },
-          { 'location.addressDetails.area': { $type: 'string', $ne: '' } },
-          {
-            'homeLocation.coordinates.0': { $type: 'number' },
-            'homeLocation.coordinates.1': { $type: 'number' },
-          },
-          { 'homeLocation.address': { $type: 'string', $ne: '' } },
-          { 'homeLocation.addressDetails.city': { $type: 'string', $ne: '' } },
-          { 'homeLocation.addressDetails.area': { $type: 'string', $ne: '' } },
-          { 'savedAddresses.0': { $exists: true } },
-        ],
-      };
       const providerLocationCondition = {
         $or: [
           profileLocationCondition,
@@ -3513,7 +3568,7 @@ export class ProfileService {
       },
     };
 
-    if (includeSummary && role?.trim().toLowerCase() === 'partner') {
+    if (includeSummary && isPartnerRoleFilter) {
       const summaryCounts = await Promise.all([
         Profile.countDocuments({
           ...query,

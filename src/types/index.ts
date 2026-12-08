@@ -30,6 +30,24 @@ export interface Location {
 
 export interface HomeLocation extends Location {}
 
+export interface RegisteredAddress {
+   type?: "Point";
+   coordinates?: [number, number];
+   address?: string | null;
+   city?: string | null;
+   state?: string | null;
+   country?: string | null;
+   addressDetails?: {
+      doorNo?: string | null;
+      landmark?: string | null;
+      area?: string | null;
+      city?: string | null;
+      state?: string | null;
+      pinCode?: string | null;
+      country?: string | null;
+   };
+}
+
 export interface SavedAddress {
    _id?: string;
    label: "Home" | "Work" | "Other";
