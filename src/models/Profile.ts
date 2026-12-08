@@ -22,6 +22,7 @@ export interface IProfile extends Document {
   homeLocation?: Location | null;
   customerRegisteredAddress?: RegisteredAddress | null;
   partnerRegisteredAddress?: RegisteredAddress | null;
+  partnerCurrentAddress?: RegisteredAddress | null;
   savedAddresses?: SavedAddress[];
   skills?: {
     primaryCategory?: string;
@@ -282,7 +283,6 @@ const ProfileSchema = new Schema<IProfile>({
     type: {
       type: String,
       enum: ['Point'],
-      default: 'Point'
     },
     coordinates: {
       type: [Number],
@@ -325,6 +325,10 @@ const ProfileSchema = new Schema<IProfile>({
     default: undefined,
   },
   partnerRegisteredAddress: {
+    type: RegisteredAddressSchema,
+    default: undefined,
+  },
+  partnerCurrentAddress: {
     type: RegisteredAddressSchema,
     default: undefined,
   },

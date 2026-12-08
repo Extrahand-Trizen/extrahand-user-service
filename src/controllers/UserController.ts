@@ -242,6 +242,7 @@ export class UserController {
         submittedPartnersOnly:
           typeof req.query.submittedPartnersOnly === 'string'
             ? req.query.submittedPartnersOnly === 'true'
+            : undefined,
         hasLocation:
           typeof hasLocation === 'string'
             ? hasLocation === 'true'
