@@ -1,6 +1,6 @@
 import Profile, { IProfile, IProfileDocument } from '../models/Profile';
 import { getKycSessionModel, IKycSession } from '../models/KycSession';
-import { ILocation } from '../types';
+import { ILocation, RegisteredAddress } from '../types';
 import { NotFoundError, BadRequestError, InternalServerError } from '../errors/AppError';
 import logger from '../config/logger';
 import mongoose from 'mongoose';
@@ -240,6 +240,22 @@ function derivePrimaryRole(roles: CanonicalRole[]): 'helper' | 'customer' | 'par
   return 'unknown';
 }
 
+function shouldReconcilePartnerServiceArea(
+  existingProfile: Record<string, any>,
+  profileData: Partial<IProfile>,
+): boolean {
+  const isPartner =
+    Boolean(existingProfile.partnerProfile) ||
+    (Array.isArray(existingProfile.roles) && existingProfile.roles.includes('partner')) ||
+    (Array.isArray(profileData.roles) && profileData.roles.includes('partner'));
+  const areaWasSubmitted =
+    (profileData.partnerProfile as any)?.workAreas !== undefined ||
+    (profileData as any).helperWorkAreas !== undefined ||
+    profileData.location !== undefined ||
+    (profileData as any).homeLocation !== undefined;
+  return isPartner && areaWasSubmitted;
+}
+
 /** Values allowed on the Profile schema (no legacy `requester` or `both` tokens in storage). */
 type PersistedRole = 'tasker' | 'poster' | 'partner' | 'seller';
 
@@ -273,6 +289,55 @@ function persistRoles(roles: unknown): PersistedRole[] {
     }
   }
   return Array.from(norm).sort() as PersistedRole[];
+}
+
+function isPartnerProfile(
+  existingProfile: Pick<IProfile, 'roles' | 'partnerProfile'> | null | undefined,
+  profileData: Partial<IProfile>,
+): boolean {
+  const roles = profileData.roles !== undefined
+    ? persistRoles(profileData.roles)
+    : persistRoles(existingProfile?.roles);
+  return roles.includes('partner') ||
+    Boolean(profileData.partnerProfile) ||
+    Boolean(existingProfile?.partnerProfile);
+}
+
+function toPartnerRegisteredAddress(location: ILocation): RegisteredAddress {
+  const details = location.addressDetails || {};
+  return {
+    type: location.type,
+    coordinates: location.coordinates,
+    address: location.address ?? null,
+    city: details.city ?? null,
+    state: details.state ?? null,
+    country: details.country ?? null,
+    addressDetails: {
+      doorNo: details.doorNo,
+      area: details.area,
+      city: details.city,
+      state: details.state,
+      pinCode: details.pinCode,
+      country: details.country,
+    },
+  };
+}
+
+function hasLocationData(location?: ILocation | null): boolean {
+  if (!location) {
+    return false;
+  }
+  const hasAddress = typeof location.address === 'string' && location.address.trim().length > 0;
+  const hasAddressDetails = Object.values(location.addressDetails || {}).some(
+    (value) => typeof value === 'string' && value.trim().length > 0,
+  );
+  const coordinates = location.coordinates;
+  const hasCoordinates =
+    Array.isArray(coordinates) &&
+    coordinates.length === 2 &&
+    coordinates.every(Number.isFinite) &&
+    (coordinates[0] !== 0 || coordinates[1] !== 0);
+  return hasAddress || hasAddressDetails || hasCoordinates;
 }
 
 const FIRST_BOOKING_PROMOTIONAL_TYPE = 'FIRST_BOOKING_100_OFF';
@@ -1106,6 +1171,7 @@ export class ProfileService {
         'postedTasks', 'earnedAmount',
         // Location & addresses
         'location', 'homeLocation', 'savedAddresses',
+        'partnerCurrentAddress', 'partnerRegisteredAddress',
         // Onboarding & business
         'onboardingStatus', 'business',
         // ─── PARTNER ──────────────────────────────────────────────────────────
@@ -1808,6 +1874,7 @@ export class ProfileService {
       uid,
       updatedAt: now
     };
+    const unsetPayload: Record<string, 1> = {};
 
     const existingProfile = await Profile.findOne({ uid }).lean();
 
@@ -1819,7 +1886,23 @@ export class ProfileService {
       payload.roles = persistRoles(profileData.roles);
     }
     if (profileData.userType) payload.userType = profileData.userType;
-    if (processedLocation) payload.location = processedLocation;
+    if (processedLocation) {
+      const isPartner = isPartnerProfile(existingProfile, profileData);
+      const isRegistrationSave = profileData.registrationStatus !== undefined;
+      if (isPartner && isRegistrationSave) {
+        payload.partnerRegisteredAddress = toPartnerRegisteredAddress(processedLocation);
+        if (existingProfile && !hasLocationData(existingProfile.location)) {
+          unsetPayload.location = 1;
+        }
+      } else if (existingProfile && isPartner) {
+        payload.partnerCurrentAddress = toPartnerRegisteredAddress(processedLocation);
+      } else {
+        payload.location = processedLocation;
+        if (isPartner) {
+          payload.partnerRegisteredAddress = toPartnerRegisteredAddress(processedLocation);
+        }
+      }
+    }
     if (processedHomeLocation) payload.homeLocation = processedHomeLocation;
     if (profileData.customerRegisteredAddress !== undefined) {
       payload.customerRegisteredAddress = profileData.customerRegisteredAddress;
@@ -2054,7 +2137,11 @@ export class ProfileService {
     // Replace roles on write (do not $addToSet). Role switch sends the full
     // desired list (e.g. ['poster'] or ['tasker']); add-only left dual-role
     // users stuck on helper UI after switching to customer.
-    const updateResult = await Profile.updateOne({ uid }, { $set: payload }, { upsert: true });
+    const update: any = { $set: payload };
+    if (Object.keys(unsetPayload).length > 0) {
+      update.$unset = unsetPayload;
+    }
+    const updateResult = await Profile.updateOne({ uid }, update, { upsert: true });
     
     logger.debug('✅ [PROFILE SERVICE] Profile saved to MongoDB', {
       uid,
@@ -2127,13 +2214,18 @@ export class ProfileService {
     // Process location if provided
     if (profileData.location) {
       if (profileData.location.coordinates && Array.isArray(profileData.location.coordinates) && profileData.location.coordinates.length === 2) {
-        updatePayload.location = {
+        const updatedLocation: ILocation = {
           type: 'Point',
           coordinates: profileData.location.coordinates,
           address: profileData.location.address || null,
           addressDetails: profileData.location.addressDetails || {},
           isPublic: true
         };
+        if (isPartnerProfile(existingProfile, profileData)) {
+          updatePayload.partnerCurrentAddress = toPartnerRegisteredAddress(updatedLocation);
+        } else {
+          updatePayload.location = updatedLocation;
+        }
       }
     }
     if ((profileData as any).homeLocation) {
@@ -2564,6 +2656,43 @@ export class ProfileService {
         throw new NotFoundError('Profile not found after update attempt');
       }
 
+      if (shouldReconcilePartnerServiceArea(existingProfile, profileData)) {
+        const env = validateEnv();
+        if (!env.TASK_SERVICE_URL || !env.SERVICE_AUTH_TOKEN) {
+          throw new InternalServerError(
+            'Cannot reconcile assigned work because task-service authentication is not configured',
+          );
+        }
+
+        try {
+          const response = await axios.post(
+            `${env.TASK_SERVICE_URL.replace(/\/$/, '')}/api/v1/book-now/internal/partner-service-area-changed`,
+            { uid },
+            {
+              headers: {
+                'X-Service-Auth': env.SERVICE_AUTH_TOKEN,
+                'X-Service-Name': 'user-service',
+              },
+              timeout: 10000,
+            },
+          );
+          logger.info('Reconciled partner assignments after service-area update', {
+            uid,
+            checkedCount: response.data?.data?.checkedCount,
+            unassignedCount: response.data?.data?.unassignedCount,
+          });
+        } catch (error: any) {
+          logger.error('Failed to reconcile partner assignments after service-area update', {
+            uid,
+            status: error?.response?.status || null,
+            message: error?.message || 'Unknown error',
+          });
+          throw new InternalServerError(
+            'Profile was updated, but assigned work could not be reconciled. Please retry.',
+          );
+        }
+      }
+
       // If this profile is a helper with a city, fulfill "Notify me" waitlist (once per request).
       void import('./LocationNotifyService')
         .then(({ LocationNotifyService }) => {
@@ -2949,6 +3078,7 @@ export class ProfileService {
     nearbyTownIds?: string[];
     area?: string;
     isAadhaarVerified?: boolean;
+    submittedPartnersOnly?: boolean;
     hasLocation?: boolean;
     registrationCompletion?: 'complete' | 'incomplete';
     isCertified?: boolean;
@@ -2988,6 +3118,7 @@ export class ProfileService {
       nearbyTownIds,
       area,
       isAadhaarVerified,
+      submittedPartnersOnly,
       hasLocation,
       registrationCompletion,
       isCertified,
@@ -3151,6 +3282,19 @@ export class ProfileService {
       } else {
         andConditions.push({ status: status });
       }
+    }
+
+    if (submittedPartnersOnly && role?.trim().toLowerCase() === 'partner') {
+      andConditions.push({
+        $or: [
+          { 'partnerProfile.onboardingCompleted': true },
+          {
+            'partnerProfile.status': {
+              $in: ['pending_review', 'approved', 'rejected', 'suspended'],
+            },
+          },
+        ],
+      });
     }
 
     if (category && category.trim()) {
@@ -3386,6 +3530,16 @@ export class ProfileService {
           : normalizedRoleFilter === 'partner'
             ? {
                 $and: [
+                  {
+                    $or: [
+                      { 'partnerProfile.onboardingCompleted': true },
+                      {
+                        'partnerProfile.status': {
+                          $in: ['pending_review', 'approved', 'rejected', 'suspended'],
+                        },
+                      },
+                    ],
+                  },
                   providerLocationCondition,
                   hasProviderSkillsOrCategories,
                 ],
@@ -3488,7 +3642,7 @@ export class ProfileService {
     // Execute query
     const [profiles, total] = await Promise.all([
       Profile.find(query)
-        .select('uid name email phone roles userType status isActive isVerified isPaymentTester isAadhaarVerified isPANVerified isBankVerified rating totalReviews totalTasks completedTasks postedTasks earnedAmount photoURL createdAt updatedAt bannedAt suspendedAt skills location homeLocation partnerProfile helperWorkAreas')
+        .select('uid name email phone gender dob roles userType status isActive isVerified isPaymentTester isAadhaarVerified isPANVerified isBankVerified rating totalReviews totalTasks completedTasks postedTasks earnedAmount photoURL createdAt updatedAt bannedAt suspendedAt skills location homeLocation partnerProfile helperWorkAreas registrationStatus')
         .sort(sort)
         .skip(skip)
         .limit(effectiveLimit)
@@ -3526,6 +3680,8 @@ export class ProfileService {
         name: profile.name || '',
         email: profile.email || '',
         phone: profile.phone || '',
+        gender: profile.gender || '',
+        dob: profile.dob || null,
         role: derivePrimaryRole(normalizedRoles),
         roles: normalizedRoles,
         userType: profile.userType || 'individual',
@@ -3552,6 +3708,7 @@ export class ProfileService {
         homeLocation: profile.homeLocation || null,
         partnerProfile: profile.partnerProfile || null,
         helperWorkAreas: profile.helperWorkAreas || [],
+        registrationStatus: profile.registrationStatus || null,
       };
     });
 
