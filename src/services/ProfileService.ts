@@ -1821,6 +1821,9 @@ export class ProfileService {
     if (profileData.userType) payload.userType = profileData.userType;
     if (processedLocation) payload.location = processedLocation;
     if (processedHomeLocation) payload.homeLocation = processedHomeLocation;
+    if (profileData.customerRegisteredAddress !== undefined) {
+      payload.customerRegisteredAddress = profileData.customerRegisteredAddress;
+    }
     if (profileData.savedAddresses !== undefined) {
       // Ensure each address has proper structure with validation
       payload.savedAddresses = Array.isArray(profileData.savedAddresses)
@@ -2143,6 +2146,9 @@ export class ProfileService {
           isPublic: true
         };
       }
+    }
+    if (profileData.customerRegisteredAddress !== undefined) {
+      updatePayload.customerRegisteredAddress = profileData.customerRegisteredAddress;
     }
 
     // Update fields
