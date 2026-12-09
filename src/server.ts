@@ -21,7 +21,10 @@ async function startServer() {
 
     // Connect to MongoDB
     if (env.MONGODB_URI) {
-      await connectMongo(env.MONGODB_URI);
+      await connectMongo(env.MONGODB_URI, {
+        dbName: env.MONGODB_DB,
+        requireReplicaSet: env.NODE_ENV === 'test',
+      });
       await seedRewardProgramIfNeeded();
       registerRewardEventHandlers();
     } else {

@@ -23,6 +23,9 @@ const envSchema = z.object({
   // MongoDB
   MONGODB_URI: mongoUriSchema.optional(),
   MONGODB_DB: z.string().default('extrahand'),
+  TEST_MONGODB_URI: mongoUriSchema.optional(),
+  TEST_MONGODB_DB: z.string().trim().min(1).optional(),
+  TEST_DATABASE_CONFIRMATION: z.string().optional(),
   
   // Firebase
   FIREBASE_PROJECT_ID: z.string().optional(),
@@ -196,6 +199,39 @@ export function getCorsConfig(env: z.infer<typeof envSchema>) {
   };
 }
 
+type DatabaseSettings = Pick<
+  z.infer<typeof envSchema>,
+  | 'NODE_ENV'
+  | 'MONGODB_URI'
+  | 'MONGODB_DB'
+  | 'TEST_MONGODB_URI'
+  | 'TEST_MONGODB_DB'
+  | 'TEST_DATABASE_CONFIRMATION'
+>;
+
+export function selectDatabaseConfig(
+  env: DatabaseSettings,
+): Pick<DatabaseSettings, 'MONGODB_URI' | 'MONGODB_DB'> {
+  if (env.NODE_ENV !== 'test') {
+    return { MONGODB_URI: env.MONGODB_URI, MONGODB_DB: env.MONGODB_DB };
+  }
+
+  if (!env.TEST_MONGODB_URI || !env.TEST_MONGODB_DB) {
+    throw new Error('TEST_MONGODB_URI and TEST_MONGODB_DB are required in test mode.');
+  }
+  if (env.TEST_DATABASE_CONFIRMATION !== 'I_CONFIRM_ISOLATED_TEST_DATABASE') {
+    throw new Error('TEST_DATABASE_CONFIRMATION must confirm an isolated test database.');
+  }
+  if (env.MONGODB_URI && env.TEST_MONGODB_URI === env.MONGODB_URI) {
+    throw new Error('Test and regular MongoDB URIs must be different.');
+  }
+
+  return {
+    MONGODB_URI: env.TEST_MONGODB_URI,
+    MONGODB_DB: env.TEST_MONGODB_DB,
+  };
+}
+
 export function validateEnv() {
   // Cache the parsed environment after first successful parse to avoid repeated
   // parsing and repeated informational logs when validateEnv() is called from
@@ -206,7 +242,8 @@ export function validateEnv() {
   }
 
   try {
-    const env = envSchema.parse(process.env);
+    const parsedEnv = envSchema.parse(process.env);
+    const env = { ...parsedEnv, ...selectDatabaseConfig(parsedEnv) };
 
     // Check for Firebase credentials
     const hasFirebaseEnvVars = env.FIREBASE_PROJECT_ID && env.FIREBASE_CLIENT_EMAIL && env.FIREBASE_PRIVATE_KEY;

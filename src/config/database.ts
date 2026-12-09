@@ -22,7 +22,10 @@ configureDnsFallback();
 
 let isConnected = false;
 
-export async function connectMongo(uri: string): Promise<typeof mongoose.connection> {
+export async function connectMongo(
+  uri: string,
+  options: { dbName?: string; requireReplicaSet?: boolean } = {},
+): Promise<typeof mongoose.connection> {
   if (!uri) {
     throw new Error('Missing MONGODB_URI');
   }
@@ -45,7 +48,7 @@ export async function connectMongo(uri: string): Promise<typeof mongoose.connect
 
   try {
     const connectionOptions = {
-      dbName: process.env.MONGODB_DB || 'extrahand',
+      dbName: options.dbName || process.env.MONGODB_DB || 'extrahand',
       serverSelectionTimeoutMS: 20000,
       socketTimeoutMS: 60000,
       connectTimeoutMS: 20000,
@@ -58,6 +61,17 @@ export async function connectMongo(uri: string): Promise<typeof mongoose.connect
     logger.info(`📊 Database: ${connectionOptions.dbName}`);
 
     await mongoose.connect(cleanUri, connectionOptions);
+
+    if (options.requireReplicaSet) {
+      const database = mongoose.connection.db;
+      if (!database) {
+        throw new Error('Test MongoDB connection did not expose a database handle.');
+      }
+      const topology = await database.admin().command({ hello: 1 });
+      if (!topology.setName && topology.msg !== 'isdbgrid') {
+        throw new Error('Test MongoDB must be a replica set or mongos to support transactions.');
+      }
+    }
 
     isConnected = true;
 
@@ -85,9 +99,18 @@ export async function connectMongo(uri: string): Promise<typeof mongoose.connect
 
     return mongoose.connection;
   } catch (error) {
-    logger.error('❌ Failed to connect to MongoDB:', error);
     isConnected = false;
-    throw error;
+    if (mongoose.connection.readyState !== 0) {
+      try {
+        await mongoose.disconnect();
+      } catch {
+        // Preserve the original connection failure.
+      }
+    }
+    logger.error('MongoDB connection failed; connection details redacted', {
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+    });
+    throw new Error('MongoDB connection failed; verify database configuration and topology (details redacted).');
   }
 }
 

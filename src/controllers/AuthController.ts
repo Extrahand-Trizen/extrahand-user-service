@@ -276,8 +276,9 @@ export class AuthController {
    ): Promise<void> {
       try {
          const allowDev =
-            process.env.LOCAL_TEST === "true" ||
-            process.env.LOCAL_TEST === "1";
+            process.env.NODE_ENV !== "production" &&
+            (process.env.LOCAL_TEST === "true" ||
+               process.env.LOCAL_TEST === "1");
          if (!allowDev) {
             res.status(404).json({ success: false, error: "Not found" });
             return;
