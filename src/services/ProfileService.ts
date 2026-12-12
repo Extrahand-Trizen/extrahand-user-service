@@ -323,23 +323,6 @@ function toPartnerRegisteredAddress(location: ILocation): RegisteredAddress {
   };
 }
 
-function hasLocationData(location?: ILocation | null): boolean {
-  if (!location) {
-    return false;
-  }
-  const hasAddress = typeof location.address === 'string' && location.address.trim().length > 0;
-  const hasAddressDetails = Object.values(location.addressDetails || {}).some(
-    (value) => typeof value === 'string' && value.trim().length > 0,
-  );
-  const coordinates = location.coordinates;
-  const hasCoordinates =
-    Array.isArray(coordinates) &&
-    coordinates.length === 2 &&
-    coordinates.every(Number.isFinite) &&
-    (coordinates[0] !== 0 || coordinates[1] !== 0);
-  return hasAddress || hasAddressDetails || hasCoordinates;
-}
-
 const FIRST_BOOKING_PROMOTIONAL_TYPE = 'FIRST_BOOKING_100_OFF';
 
 async function resolveFirstBookingEligibleCustomerUids(uids: string[]): Promise<Set<string>> {
@@ -1874,7 +1857,6 @@ export class ProfileService {
       uid,
       updatedAt: now
     };
-    const unsetPayload: Record<string, 1> = {};
 
     const existingProfile = await Profile.findOne({ uid }).lean();
 
@@ -1887,20 +1869,15 @@ export class ProfileService {
     }
     if (profileData.userType) payload.userType = profileData.userType;
     if (processedLocation) {
+      payload.location = processedLocation;
       const isPartner = isPartnerProfile(existingProfile, profileData);
       const isRegistrationSave = profileData.registrationStatus !== undefined;
       if (isPartner && isRegistrationSave) {
         payload.partnerRegisteredAddress = toPartnerRegisteredAddress(processedLocation);
-        if (existingProfile && !hasLocationData(existingProfile.location)) {
-          unsetPayload.location = 1;
-        }
       } else if (existingProfile && isPartner) {
         payload.partnerCurrentAddress = toPartnerRegisteredAddress(processedLocation);
-      } else {
-        payload.location = processedLocation;
-        if (isPartner) {
-          payload.partnerRegisteredAddress = toPartnerRegisteredAddress(processedLocation);
-        }
+      } else if (isPartner) {
+        payload.partnerRegisteredAddress = toPartnerRegisteredAddress(processedLocation);
       }
     }
     if (processedHomeLocation) payload.homeLocation = processedHomeLocation;
@@ -2137,11 +2114,7 @@ export class ProfileService {
     // Replace roles on write (do not $addToSet). Role switch sends the full
     // desired list (e.g. ['poster'] or ['tasker']); add-only left dual-role
     // users stuck on helper UI after switching to customer.
-    const update: any = { $set: payload };
-    if (Object.keys(unsetPayload).length > 0) {
-      update.$unset = unsetPayload;
-    }
-    const updateResult = await Profile.updateOne({ uid }, update, { upsert: true });
+    const updateResult = await Profile.updateOne({ uid }, { $set: payload }, { upsert: true });
     
     logger.debug('✅ [PROFILE SERVICE] Profile saved to MongoDB', {
       uid,
@@ -2221,10 +2194,9 @@ export class ProfileService {
           addressDetails: profileData.location.addressDetails || {},
           isPublic: true
         };
+        updatePayload.location = updatedLocation;
         if (isPartnerProfile(existingProfile, profileData)) {
           updatePayload.partnerCurrentAddress = toPartnerRegisteredAddress(updatedLocation);
-        } else {
-          updatePayload.location = updatedLocation;
         }
       }
     }
