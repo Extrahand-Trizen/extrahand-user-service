@@ -28,6 +28,7 @@ export class AuthController {
          matchType: result.matchType,
          hasTaskerRole: result.hasTaskerRole,
          hasPartnerRole: result.hasPartnerRole,
+         hasCustomerRole: result.hasCustomerRole,
       });
    }
 

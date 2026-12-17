@@ -269,7 +269,14 @@ export class AuthService {
     */
    static async checkPhoneExists(
       phone: string
-   ): Promise<{ exists: boolean; phone: string; matchType?: "primary" | "alternate"; hasTaskerRole?: boolean; hasPartnerRole?: boolean }> {
+   ): Promise<{
+      exists: boolean;
+      phone: string;
+      matchType?: "primary" | "alternate";
+      hasTaskerRole?: boolean;
+      hasPartnerRole?: boolean;
+      hasCustomerRole?: boolean;
+   }> {
       if (!phone || typeof phone !== "string") {
          throw new BadRequestError("Phone number is required");
       }
@@ -299,6 +306,7 @@ export class AuthService {
             hasPartnerRole: Array.isArray(profile.roles) && profile.roles.some(
               (role: unknown) => String(role).trim().toLowerCase() === "partner"
             ),
+            hasCustomerRole: rolesHaveCapability(profile.roles, "poster"),
          };
       }
 
@@ -853,7 +861,11 @@ export class AuthService {
             }
          }
 
-         if (mode === "signup") {
+         const shouldUpgradePartnerToCustomer =
+            authChannel === "customer_app" &&
+            rolesHaveCapability(profile?.roles, "partner") &&
+            !rolesHaveCapability(profile?.roles, "poster");
+         if (mode === "signup" || shouldUpgradePartnerToCustomer) {
             await AuthService.ensureSignupNotificationDefaults(uid);
          }
 
@@ -863,7 +875,11 @@ export class AuthService {
 
          // Channel welcome WhatsApp after the role merge.
          let channelCapabilityAdded = false;
-         if (profile) {
+         const shouldMergeAuthChannelCapability =
+            mode === "signup" ||
+            authChannel !== "customer_app" ||
+            shouldUpgradePartnerToCustomer;
+         if (profile && shouldMergeAuthChannelCapability) {
             const neededCapability = authChannel
                ? roleForAuthChannel(authChannel)
                : null;
@@ -1131,12 +1147,22 @@ export class AuthService {
       }
 
       let verifiedProfile = await ensureDemoVerificationProfile(profile);
-      verifiedProfile = (await ensureAuthChannelCapability(
-         verifiedProfile.uid,
-         verifiedProfile,
-         authChannel,
-         clientType
-      )) as typeof verifiedProfile;
+      const shouldUpgradePartnerToCustomer =
+         authChannel === "customer_app" &&
+         rolesHaveCapability(verifiedProfile.roles, "partner") &&
+         !rolesHaveCapability(verifiedProfile.roles, "poster");
+      const shouldMergeAuthChannelCapability =
+         mode === "signup" ||
+         authChannel !== "customer_app" ||
+         shouldUpgradePartnerToCustomer;
+      if (shouldMergeAuthChannelCapability) {
+         verifiedProfile = (await ensureAuthChannelCapability(
+            verifiedProfile.uid,
+            verifiedProfile,
+            authChannel,
+            clientType
+         )) as typeof verifiedProfile;
+      }
 
       logger.info("Dev OTP auth completed", {
          uid: verifiedProfile.uid,
@@ -1146,8 +1172,11 @@ export class AuthService {
          authChannel: authChannel ?? null,
       });
 
-      if (mode === "signup") {
+      if (mode === "signup" || shouldUpgradePartnerToCustomer) {
          await AuthService.ensureSignupNotificationDefaults(verifiedProfile.uid);
+      }
+
+      if (mode === "signup" || shouldUpgradePartnerToCustomer) {
          AuthService.triggerChannelWelcomeWhatsApp({
             uid: verifiedProfile.uid,
             profile: verifiedProfile,

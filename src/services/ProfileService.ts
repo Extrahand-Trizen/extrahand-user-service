@@ -1154,7 +1154,7 @@ export class ProfileService {
         'postedTasks', 'earnedAmount',
         // Location & addresses
         'location', 'homeLocation', 'savedAddresses',
-        'partnerCurrentAddress', 'partnerRegisteredAddress',
+        'customerRegisteredAddress', 'partnerCurrentAddress', 'partnerRegisteredAddress',
         // Onboarding & business
         'onboardingStatus', 'business',
         // ─── PARTNER ──────────────────────────────────────────────────────────
